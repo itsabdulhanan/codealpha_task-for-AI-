@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI Chat with Robot</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <style>
+    * { margin:0; padding:0; box-sizing:border-box; }
+    body {
+      font-family: 'Inter', sans-serif;
+      background:#0f172a;
+      height:100vh;
+      overflow:hidden;
+      display:flex;
+      justify-content:center;
+      align-items:center;
+      position: relative;
+    }
+
+    /* ✅ Background Robot */
+    #canvas-container {
+      position:fixed;
+      top:0; left:0;
+      width:100%; height:100%;
+      z-index:0;
+    }
+    #three-canvas {
+      width:100%; height:100%; display:block;
+    }
+
+    /* ✅ Chat Window (extremely transparent for clearest robot view) */
+    #chatbox {
+      position:absolute;
+      top:50%;
+      left:50%;
+      transform: translate(-50%, -50%);
+      width:420px;
+      height:600px;
+      display:flex;
+      flex-direction:column;
+      background:rgba(255,255,255,0.01); /* extremely transparent */
+      backdrop-filter: blur(5px) saturate(120%);
+      border-radius:20px;
+      border:1px solid rgba(255,255,255,0.08);
+      box-shadow:0 20px 60px rgba(0,0,0,0.2);
+      z-index:10;
+      overflow:hidden;
+    }
+
+    #messages {
+      flex:1;
+      padding:20px;
+      overflow-y:auto;
+      display:flex;
+      flex-direction:column;
+      gap:12px;
+    }
+
+    .msg {
+      max-width:75%;
+      padding:10px 14px;
+      border-radius:16px;
+      font-size:14px;
+      word-wrap: break-word;
+    }
+    .bot { background:rgba(255,255,255,0.2); color:#fff; align-self:flex-start; }
+    .bot-controls {
+      display: flex;
+      gap: 5px;
+      margin-top: 5px;
+    }
+    .speak-btn {
+      background: rgba(59, 130, 246, 0.5);
+      border: none;
+      color: white;
+      padding: 3px 6px;
+      border-radius: 4px;
+      font-size: 10px;
+      cursor: pointer;
+    }
+    .speak-btn:hover {
+      background: rgba(59, 130, 246, 0.8);
+    }
+    .msg.typing {
+      background-color: #3b82f6;
+      padding: 8px 16px;
+    }
+    .msg.typing span {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      background-color: white;
+      border-radius: 50%;
+      margin: 0 2px;
+      opacity: 0.6;
+      animation: typing 1.4s infinite both;
+    }
+    .msg.typing span:nth-child(2) { animation-delay: 0.2s; }
+    .msg.typing span:nth-child(3) { animation-delay: 0.4s; }
+    @keyframes typing {
+      0% { transform: translateY(0); }
+      50% { transform: translateY(-5px); }
+      100% { transform: translateY(0); }
+    }
+    .user { background:#3b82f6; color:#fff; align-self:flex-end; }
+
+    /* ✅ Input */
+    #input-area {
+      display:flex;
+      padding:12px;
+      border-top:1px solid rgba(255,255,255,0.1);
+      background:rgba(0,0,0,0.2);
+      align-items: center;
+      gap: 8px;
+    }
+    #userInput {
+      flex:1;
+      border:none;
+      padding:12px 16px;
+      border-radius:20px;
+      background:rgba(255,255,255,0.9);
+      font-size:14px;
+      outline:none;
+    }
+    .send-btn, .mic-btn {
+      background:#22c55e;
+      border:none;
+      color:white;
+      padding:12px 16px;
+      border-radius:50%;
+      cursor:pointer;
+      transition: all 0.2s ease;
+    }
+    .send-btn:hover, .mic-btn:hover {
+      background:#16a34a;
+      transform: scale(1.05);
+    }
+    .mic-btn {
+      background:#3b82f6;
+    }
+
+    /* Responsive */
+    @media (max-width: 480px) {
+      #chatbox {
+        width: 90vw;
+        height: 80vh;
+      }
+    }
+  </style>
+</head>
+<body>
+  <!-- ✅ Robot Background -->
+  <div id="canvas-container">
+    <canvas id="three-canvas"></canvas>
+  </div>
+
+  <!-- ✅ Chat Center -->
+  <div id="chatbox">
+    <div id="messages">
+      <div class="msg bot">👋 Hello! I'm your AI assistant. How can I help you today?</div>
+    </div>
+    <div id="input-area">
+      <input id="userInput" placeholder="Ask anything..." />
+      <button class="mic-btn">🎤</button>
+      <button class="send-btn">➤</button>
+    </div>
+  </div>
+
+  <script>
+    // 🎥 THREE.JS Robot
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(75, window.innerWidth/window.innerHeight, 0.1, 1000);
+    const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById("three-canvas"), alpha:true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+
+    // Lights
+    const light = new THREE.PointLight(0xffffff, 1);
+    light.position.set(5,5,5);
+    scene.add(light);
+    scene.add(new THREE.AmbientLight(0xffffff,0.5));
+
+    // Robot group
+    const robot = new THREE.Group();
+    const body = new THREE.CylinderGeometry(0.8,1,2,32);
+    const bodyMesh = new THREE.Mesh(body, new THREE.MeshStandardMaterial({color:0x3b82f6}));
+    robot.add(bodyMesh);
+
+    const head = new THREE.SphereGeometry(0.7,32,32);
+    const headMesh = new THREE.Mesh(head, new THREE.MeshStandardMaterial({color:0x60a5fa}));
+    headMesh.position.y=1.5;
+    robot.add(headMesh);
+
+    const eyeGeometry = new THREE.SphereGeometry(0.1, 16, 16);
+    const eyeMaterial = new THREE.MeshStandardMaterial({color:0x00ff00, emissive:0x004400});
+    const leftEye = new THREE.Mesh(eyeGeometry, eyeMaterial);
+    leftEye.position.set(-0.2, 1.6, 0.6);
+    robot.add(leftEye);
+    const rightEye = new THREE.Mesh(eyeGeometry, eyeMaterial);
+    rightEye.position.set(0.2, 1.6, 0.6);
+    robot.add(rightEye);
+
+    const arm = new THREE.CylinderGeometry(0.15,0.15,1,32);
+    const armMat = new THREE.MeshStandardMaterial({color:0x64748b});
+    const leftArm = new THREE.Mesh(arm, armMat);
+    leftArm.position.set(-1.2,0.5,0);
+    robot.add(leftArm);
+    const rightArm = new THREE.Mesh(arm, armMat);
+    rightArm.position.set(1.2,0.5,0);
+    robot.add(rightArm);
+
+    scene.add(robot);
+    camera.position.z=5;
+
+    function animate(){
+      requestAnimationFrame(animate);
+      robot.rotation.y += 0.005;
+      headMesh.rotation.x = Math.sin(Date.now()*0.002)*0.1;
+      leftArm.rotation.z = Math.sin(Date.now()*0.003)*0.2;
+      rightArm.rotation.z = -Math.sin(Date.now()*0.003)*0.2;
+      renderer.render(scene,camera);
+    }
+    animate();
+
+    window.addEventListener("resize",()=>{
+      camera.aspect=window.innerWidth/window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // ✅ Chat Functionality
+    const messagesContainer = document.getElementById('messages');
+    const userInput = document.getElementById('userInput');
+    const sendBtn = document.querySelector('.send-btn');
+    const micBtn = document.querySelector('.mic-btn');
+
+    // Initialize speech synthesis
+    const synth = window.speechSynthesis;
+    let isSpeaking = false;
+    
+    function addMessage(text, isUser = false) {
+      const msg = document.createElement('div');
+      msg.className = `msg ${isUser ? 'user' : 'bot'}`;
+      msg.textContent = text;
+      
+      // Add speak button for bot messages
+      if (!isUser) {
+        const msgContainer = document.createElement('div');
+        msgContainer.appendChild(msg);
+        
+        const controls = document.createElement('div');
+        controls.className = 'bot-controls';
+        
+        const speakBtn = document.createElement('button');
+        speakBtn.className = 'speak-btn';
+        speakBtn.textContent = '🔊 Speak';
+        speakBtn.onclick = () => speakText(text);
+        
+        controls.appendChild(speakBtn);
+        msgContainer.appendChild(controls);
+        
+        messagesContainer.appendChild(msgContainer);
+      } else {
+        messagesContainer.appendChild(msg);
+      }
+      
+      messagesContainer.scrollTop = messagesContainer.scrollHeight;
+    }
+    
+    function speakText(text) {
+      // Cancel any ongoing speech
+      if (isSpeaking) {
+        synth.cancel();
+      }
+      
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.rate = 1.0;
+      utterance.pitch = 1.0;
+      utterance.onstart = () => { isSpeaking = true; };
+      utterance.onend = () => { isSpeaking = false; };
+      utterance.onerror = () => { isSpeaking = false; };
+      
+      synth.speak(utterance);
+    }
+
+    function sendMessage(textOverride = null) {
+      const text = textOverride || userInput.value.trim();
+      if (!text) return;
+      addMessage(text, true);
+      userInput.value = '';
+
+      const typingIndicator = document.createElement('div');
+      typingIndicator.className = 'msg bot typing';
+      typingIndicator.innerHTML = '<span>.</span><span>.</span><span>.</span>';
+      messagesContainer.appendChild(typingIndicator);
+      messagesContainer.scrollTop = messagesContainer.scrollHeight;
+
+      fetch('/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: text })
+      })
+      .then(response => response.json())
+      .then(data => {
+        messagesContainer.removeChild(typingIndicator);
+        if (data.error) addMessage(`Error: ${data.error}`, false);
+        else {
+          addMessage(data.reply, false);
+          // Auto-speak the first response if desired
+          // Uncomment the next line to enable auto-speak
+          // speakText(data.reply);
+        }
+      })
+      .catch(error => {
+        messagesContainer.removeChild(typingIndicator);
+        addMessage(`Failed: ${error}`, false);
+      });
+    }
+
+    sendBtn.addEventListener('click', () => sendMessage());
+    userInput.addEventListener('keypress', (e) => {
+      if (e.key === 'Enter') sendMessage();
+    });
+
+    // ✅ Speech-to-Text Mic Button
+    if ('webkitSpeechRecognition' in window) {
+      const recognition = new webkitSpeechRecognition();
+      recognition.continuous = false;
+      recognition.interimResults = false;
+      recognition.lang = "en-US";
+
+      micBtn.addEventListener('click', () => {
+        recognition.start();
+        micBtn.style.background = "#f87171"; // red when listening
+      });
+
+      recognition.onresult = (event) => {
+        const transcript = event.results[0][0].transcript;
+        sendMessage(transcript);
+      };
+
+      recognition.onerror = (event) => {
+        console.error("Speech recognition error:", event.error);
+      };
+
+      recognition.onend = () => {
+        micBtn.style.background = "#3b82f6"; // back to blue
+      };
+    } else {
+      micBtn.disabled = true;
+      micBtn.textContent = "❌";
+    }
+  </script>
+</body>
+</html>
